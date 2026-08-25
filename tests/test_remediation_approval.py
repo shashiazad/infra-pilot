@@ -36,9 +36,7 @@ class FakeInvestigationRepository:
 
 def make_service(run) -> InvestigationService:
     service = InvestigationService(SimpleNamespace())
-    service.investigation_repository = (
-        FakeInvestigationRepository(run)
-    )
+    service.investigation_repository = FakeInvestigationRepository(run)
     return service
 
 
@@ -64,23 +62,17 @@ async def test_execute_requires_approval() -> None:
         ValueError,
         match="Remediation is not approved",
     ):
-        await service.execute_approved_remediation(
-            uuid.uuid4()
-        )
+        await service.execute_approved_remediation(uuid.uuid4())
 
 
 async def test_rejected_run_cannot_be_approved() -> None:
-    service = make_service(
-        make_run(approval_status="REJECTED")
-    )
+    service = make_service(make_run(approval_status="REJECTED"))
 
     with pytest.raises(
         ValueError,
         match="already been rejected",
     ):
-        await service.approve_investigation(
-            uuid.uuid4()
-        )
+        await service.approve_investigation(uuid.uuid4())
 
 
 async def test_completed_execution_is_idempotent(
@@ -100,7 +92,5 @@ async def test_completed_execution_is_idempotent(
         "app.services.investigation_service.execute_remediation",
         fail_if_called,
     )
-    result = await service.execute_approved_remediation(
-        run.id
-    )
+    result = await service.execute_approved_remediation(run.id)
     assert result["remediation_status"] == "COMPLETED"

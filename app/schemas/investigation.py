@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -32,7 +32,10 @@ class InvestigationResult(BaseModel):
 
 
 class RemediationProposal(BaseModel):
-    action: str
+    action: Literal[
+        "RESTART_DEPLOYMENT",
+        "NO_SAFE_REMEDIATION",
+    ]
     reason: str
     target_service: str
     risk: str
@@ -61,6 +64,7 @@ class InvestigationRunResponse(BaseModel):
     remediation_status: str | None
 
     tool_iterations: int
+
 
 class InvestigationEvidenceResponse(BaseModel):
     tool: str
@@ -91,6 +95,7 @@ class InvestigationDetailResponse(BaseModel):
 
     started_at: datetime
     completed_at: datetime | None
+
 
 class InvestigationSummaryResponse(BaseModel):
     run_id: uuid.UUID

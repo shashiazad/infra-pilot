@@ -56,9 +56,7 @@ async def build_investigation_graph(
             investigation_service,
         )
 
-    graph = StateGraph(
-        InvestigationState
-    )
+    graph = StateGraph(InvestigationState)
 
     graph.add_node(
         "classify",

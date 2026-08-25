@@ -6,13 +6,11 @@ from app.infrastructure.kubernetes_client import (
 def main() -> None:
     api = get_custom_objects_api()
 
-    metrics = (
-        api.list_namespaced_custom_object(
-            group="metrics.k8s.io",
-            version="v1beta1",
-            namespace="prod-demo",
-            plural="pods",
-        )
+    metrics = api.list_namespaced_custom_object(
+        group="metrics.k8s.io",
+        version="v1beta1",
+        namespace="prod-demo",
+        plural="pods",
     )
 
     for item in metrics.get(

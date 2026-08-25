@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 
@@ -32,18 +33,35 @@ async def health():
     return {"status": "healthy"}
 
 
+def check_database() -> None:
+    with psycopg.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        connect_timeout=2,
+    ):
+        pass
+
+
+def process_payment() -> None:
+    with psycopg.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        dbname=DB_NAME,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        connect_timeout=2,
+    ) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT 1")
+
+
 @app.get("/ready")
 async def ready():
     try:
-        with psycopg.connect(
-            host=DB_HOST,
-            port=DB_PORT,
-            dbname=DB_NAME,
-            user=DB_USER,
-            password=DB_PASSWORD,
-            connect_timeout=2,
-        ):
-            pass
+        await asyncio.to_thread(check_database)
 
         return {"status": "ready"}
 
@@ -59,17 +77,7 @@ async def payment():
     start = time.perf_counter()
 
     try:
-        with psycopg.connect(
-            host=DB_HOST,
-            port=DB_PORT,
-            dbname=DB_NAME,
-            user=DB_USER,
-            password=DB_PASSWORD,
-            connect_timeout=2,
-        ) as conn:
-
-            with conn.cursor() as cursor:
-                cursor.execute("SELECT 1")
+        await asyncio.to_thread(process_payment)
 
         REQUESTS.labels(status="200").inc()
 
@@ -91,9 +99,7 @@ async def payment():
         ) from exc
 
     finally:
-        LATENCY.observe(
-            time.perf_counter() - start
-        )
+        LATENCY.observe(time.perf_counter() - start)
 
 
 app.mount(

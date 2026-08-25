@@ -13,7 +13,6 @@ from app.db.models.investigation import (
 
 
 class InvestigationRepository:
-
     def __init__(
         self,
         session: AsyncSession,
@@ -43,9 +42,7 @@ class InvestigationRepository:
     ) -> InvestigationRun | None:
 
         result = await self.session.execute(
-            select(InvestigationRun).where(
-                InvestigationRun.id == run_id
-            )
+            select(InvestigationRun).where(InvestigationRun.id == run_id)
         )
 
         return result.scalar_one_or_none()
@@ -87,21 +84,13 @@ class InvestigationRepository:
 
         run.status = "COMPLETED"
 
-        run.classification = result[
-            "classification"
-        ]
+        run.classification = result["classification"]
 
-        run.investigation_plan = result[
-            "investigation_plan"
-        ]
+        run.investigation_plan = result["investigation_plan"]
 
-        run.analysis = result[
-            "analysis"
-        ]
+        run.analysis = result["analysis"]
 
-        run.remediation_proposal = result.get(
-            "remediation_proposal"
-        )
+        run.remediation_proposal = result.get("remediation_proposal")
 
         run.runbooks = result.get("runbooks", [])
         run.historical_incidents = result.get(
@@ -109,17 +98,19 @@ class InvestigationRepository:
             [],
         )
 
-        if run.remediation_proposal:
+        if (
+            run.remediation_proposal
+            and run.remediation_proposal.get("action") == "RESTART_DEPLOYMENT"
+        ):
             run.approval_status = "PENDING"
             run.remediation_status = "NOT_STARTED"
+        elif run.remediation_proposal:
+            run.approval_status = "NOT_REQUIRED"
+            run.remediation_status = "NOT_APPLICABLE"
 
-        run.tool_iterations = result[
-            "tool_iterations"
-        ]
+        run.tool_iterations = result["tool_iterations"]
 
-        run.completed_at = datetime.now(
-            UTC
-        )
+        run.completed_at = datetime.now(UTC)
 
         await self.session.commit()
         await self.session.refresh(run)
@@ -135,12 +126,8 @@ class InvestigationRepository:
         run.status = "FAILED"
 
         if result:
-            run.classification = result.get(
-                "classification"
-            ) or None
-            run.investigation_plan = result.get(
-                "investigation_plan"
-            ) or None
+            run.classification = result.get("classification") or None
+            run.investigation_plan = result.get("investigation_plan") or None
             run.runbooks = result.get(
                 "runbooks",
                 [],
@@ -154,9 +141,7 @@ class InvestigationRepository:
                 0,
             )
 
-        run.completed_at = datetime.now(
-            UTC
-        )
+        run.completed_at = datetime.now(UTC)
 
         await self.session.commit()
 
@@ -167,13 +152,8 @@ class InvestigationRepository:
 
         result = await self.session.execute(
             select(InvestigationEvidence)
-            .where(
-                InvestigationEvidence.investigation_run_id
-                == run_id
-            )
-            .order_by(
-                InvestigationEvidence.created_at.asc()
-            )
+            .where(InvestigationEvidence.investigation_run_id == run_id)
+            .order_by(InvestigationEvidence.created_at.asc())
         )
 
         return list(result.scalars().all())
@@ -211,21 +191,21 @@ class InvestigationRepository:
     async def get_recent_completed_runs(
         self,
         incident_id: uuid.UUID,
+        service: str,
         limit: int = 5,
     ) -> list[InvestigationRun]:
         result = await self.session.execute(
             select(InvestigationRun)
+            .join(Incident, Incident.id == InvestigationRun.incident_id)
             .where(
                 InvestigationRun.status == "COMPLETED",
                 InvestigationRun.incident_id != incident_id,
+                Incident.service == service,
             )
-            .order_by(
-                InvestigationRun.completed_at.desc()
-            )
+            .order_by(InvestigationRun.completed_at.desc())
             .limit(limit)
         )
         return list(result.scalars().all())
-
 
     async def get_runs_by_incident(
         self,
@@ -234,13 +214,8 @@ class InvestigationRepository:
 
         result = await self.session.execute(
             select(InvestigationRun)
-            .where(
-                InvestigationRun.incident_id
-                == incident_id
-            )
-            .order_by(
-                InvestigationRun.started_at.desc()
-            )
+            .where(InvestigationRun.incident_id == incident_id)
+            .order_by(InvestigationRun.started_at.desc())
         )
 
         return list(result.scalars().all())

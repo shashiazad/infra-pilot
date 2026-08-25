@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 from typing import Protocol
 
@@ -23,6 +24,8 @@ from app.schemas.investigation import (
     RemediationProposal,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class HistoricalContextProvider(Protocol):
     async def get_historical_context(
@@ -39,20 +42,13 @@ async def agent_node(
     incident = state["incident"]
     plan = state["investigation_plan"]
 
-    model_with_tools = create_tool_groq_model(
-        tools
-    )
+    model_with_tools = create_tool_groq_model(tools)
 
     messages = state["messages"]
 
-    # Temporary debugging
-    print(
-        f"\nAgent iteration: "
-        f"{state['tool_iterations']}"
-    )
-
-    print(
-        "Current message count:",
+    logger.debug(
+        "Running investigation agent iteration=%s messages=%s",
+        state["tool_iterations"],
         len(messages),
     )
 
@@ -113,20 +109,11 @@ Resource investigation rules:
 8. Do not perform remediation. Investigation is read-only.
 """
 
-        human_message = HumanMessage(
-            content=prompt
-        )
+        human_message = HumanMessage(content=prompt)
 
-        response = await (
-            model_with_tools.ainvoke(
-                [human_message]
-            )
-        )
+        response = await model_with_tools.ainvoke([human_message])
 
-        print(
-            "Tool calls:",
-            response.tool_calls,
-        )
+        logger.debug("Agent requested tool calls=%s", response.tool_calls)
 
         return {
             "messages": [
@@ -135,31 +122,18 @@ Resource investigation rules:
             ]
         }
 
-    response = await (
-        model_with_tools.ainvoke(
-            messages
-        )
-    )
+    response = await model_with_tools.ainvoke(messages)
 
-    print(
-        "Tool calls:",
-        response.tool_calls,
-    )
+    logger.debug("Agent requested tool calls=%s", response.tool_calls)
 
-    return {
-        "messages": [response]
-    }
+    return {"messages": [response]}
 
 
 def increment_tool_iteration(
     state: InvestigationState,
 ) -> dict:
 
-    return {
-        "tool_iterations": (
-            state["tool_iterations"] + 1
-        )
-    }
+    return {"tool_iterations": (state["tool_iterations"] + 1)}
 
 
 def collect_tool_evidence(
@@ -169,7 +143,6 @@ def collect_tool_evidence(
     evidence = []
 
     for message in state["messages"]:
-
         if not isinstance(
             message,
             ToolMessage,
@@ -180,27 +153,19 @@ def collect_tool_evidence(
 
         if isinstance(finding, str):
             try:
-                finding = json.loads(
-                    finding
-                )
+                finding = json.loads(finding)
             except json.JSONDecodeError:
                 pass
 
         evidence.append(
             {
                 "tool": message.name,
-                "status": (
-                    "ERROR"
-                    if message.status == "error"
-                    else "SUCCESS"
-                ),
+                "status": ("ERROR" if message.status == "error" else "SUCCESS"),
                 "finding": finding,
             }
         )
 
-    return {
-        "evidence": evidence
-    }
+    return {"evidence": evidence}
 
 
 async def classify_incident(
@@ -209,9 +174,7 @@ async def classify_incident(
 
     incident = state["incident"]
 
-    model = create_structured_groq_model(
-        IncidentClassification
-    )
+    model = create_structured_groq_model(IncidentClassification)
 
     prompt = f"""
 Classify the following infrastructure incident.
@@ -246,28 +209,18 @@ Possible priorities:
 - CRITICAL
 """
 
-    result = await model.ainvoke(
-        prompt
-    )
+    result = await model.ainvoke(prompt)
 
-    return {
-        "classification": (
-            result.model_dump()
-        )
-    }
+    return {"classification": (result.model_dump())}
 
 
 def create_investigation_plan(
     state: InvestigationState,
 ) -> dict:
 
-    classification = state[
-        "classification"
-    ]
+    classification = state["classification"]
 
-    category = classification[
-        "category"
-    ]
+    category = classification["category"]
 
     plans = {
         "SERVICE_DEGRADATION": [
@@ -344,10 +297,8 @@ async def retrieve_historical_incidents(
     state: InvestigationState,
     investigation_service: HistoricalContextProvider,
 ) -> dict:
-    history = await (
-        investigation_service.get_historical_context(
-            uuid.UUID(state["incident_id"])
-        )
+    history = await investigation_service.get_historical_context(
+        uuid.UUID(state["incident_id"])
     )
     return {"historical_incidents": history}
 
@@ -358,9 +309,7 @@ async def analyze_evidence(
 
     incident = state["incident"]
 
-    model = create_structured_groq_model(
-        InvestigationResult
-    )
+    model = create_structured_groq_model(InvestigationResult)
 
     prompt = f"""
 You are performing the final analysis of an
@@ -438,21 +387,15 @@ Evidence interpretation rules:
    the exact root cause.
 """
 
-    result = await model.ainvoke(
-        prompt
-    )
+    result = await model.ainvoke(prompt)
 
-    return {
-        "analysis": result.model_dump()
-    }
+    return {"analysis": result.model_dump()}
 
 
 async def propose_remediation(
     state: InvestigationState,
 ) -> dict:
-    model = create_structured_groq_model(
-        RemediationProposal
-    )
+    model = create_structured_groq_model(RemediationProposal)
     incident = state["incident"]
     prompt = f"""
 You are proposing a safe remediation for an
@@ -481,10 +424,15 @@ Rules:
 6. The action must require human approval.
 7. If the root cause is uncertain, propose further investigation
    rather than a risky remediation.
+8. The only executable action is RESTART_DEPLOYMENT.
+9. Use NO_SAFE_REMEDIATION when a restart is not clearly supported by
+   evidence or when further investigation is the safest next step.
+10. Never put executable shell commands in the commands field.
 """
     result = await model.ainvoke(prompt)
     proposal = result.model_dump()
-    proposal["requires_approval"] = True
+    proposal["requires_approval"] = proposal["action"] == "RESTART_DEPLOYMENT"
+    proposal["commands"] = []
     return {"remediation_proposal": proposal}
 
 
@@ -494,14 +442,8 @@ def finalize_investigation(
 
     return {
         "final_result": {
-            "classification": (
-                state["classification"]
-            ),
-            "investigation_plan": (
-                state[
-                    "investigation_plan"
-                ]
-            ),
+            "classification": (state["classification"]),
+            "investigation_plan": (state["investigation_plan"]),
             "evidence": state.get(
                 "evidence",
                 [],
@@ -518,11 +460,7 @@ def finalize_investigation(
                 "remediation_proposal",
                 {},
             ),
-            "analysis": state[
-                "analysis"
-            ],
-            "tool_iterations": state[
-                "tool_iterations"
-            ],
+            "analysis": state["analysis"],
+            "tool_iterations": state["tool_iterations"],
         }
     }

@@ -34,7 +34,8 @@ async def get_investigations(
     session: AsyncSession = Depends(get_db),
 ) -> list[InvestigationListResponse]:
     service = InvestigationService(session)
-    return await service.get_investigations()
+    results = await service.get_investigations()
+    return [InvestigationListResponse.model_validate(item) for item in results]
 
 
 @router.get(
@@ -45,7 +46,8 @@ async def get_remediations(
     session: AsyncSession = Depends(get_db),
 ) -> list[RemediationAuditResponse]:
     service = InvestigationService(session)
-    return await service.get_remediations()
+    results = await service.get_remediations()
+    return [RemediationAuditResponse.model_validate(item) for item in results]
 
 
 @router.get(
@@ -59,9 +61,7 @@ async def get_investigation(
 
     service = InvestigationService(session)
 
-    result = await service.get_investigation(
-        run_id
-    )
+    result = await service.get_investigation(run_id)
 
     if result is None:
         raise HTTPException(
@@ -69,7 +69,7 @@ async def get_investigation(
             detail="Investigation not found",
         )
 
-    return result
+    return InvestigationDetailResponse.model_validate(result)
 
 
 @router.post(
@@ -82,9 +82,7 @@ async def approve_investigation(
 ) -> ApprovalResponse:
     service = InvestigationService(session)
     try:
-        result = await service.approve_investigation(
-            run_id
-        )
+        result = await service.approve_investigation(run_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -96,7 +94,7 @@ async def approve_investigation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Investigation not found",
         )
-    return result
+    return ApprovalResponse.model_validate(result)
 
 
 @router.post(
@@ -109,9 +107,7 @@ async def reject_investigation(
 ) -> ApprovalResponse:
     service = InvestigationService(session)
     try:
-        result = await service.reject_investigation(
-            run_id
-        )
+        result = await service.reject_investigation(run_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -123,7 +119,7 @@ async def reject_investigation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Investigation not found",
         )
-    return result
+    return ApprovalResponse.model_validate(result)
 
 
 @router.post(
@@ -136,11 +132,7 @@ async def execute_approved_remediation(
 ) -> RemediationExecutionResponse:
     service = InvestigationService(session)
     try:
-        result = await (
-            service.execute_approved_remediation(
-                run_id
-            )
-        )
+        result = await service.execute_approved_remediation(run_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -152,4 +144,4 @@ async def execute_approved_remediation(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Investigation not found",
         )
-    return result
+    return RemediationExecutionResponse.model_validate(result)

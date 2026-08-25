@@ -7,10 +7,7 @@ def route_agent(
     state: InvestigationState,
 ) -> Literal["tools", "analyze"]:
 
-    if (
-        state["tool_iterations"]
-        >= state["max_tool_iterations"]
-    ):
+    if state["tool_iterations"] >= state["max_tool_iterations"]:
         return "analyze"
 
     last_message = state["messages"][-1]

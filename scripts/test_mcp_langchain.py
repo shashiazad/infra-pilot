@@ -21,9 +21,7 @@ async def main() -> None:
         )
 
     for tool in tools:
-
         if tool.name == "get_pod_status":
-
             result = await tool.ainvoke(
                 {
                     "service": "prod-demo-payment",
@@ -31,14 +29,11 @@ async def main() -> None:
                 }
             )
 
-            print(
-                "\n=== POD STATUS ==="
-            )
+            print("\n=== POD STATUS ===")
 
             print(result)
 
         if tool.name == "get_pod_events":
-
             result = await tool.ainvoke(
                 {
                     "service": "prod-demo-payment",
@@ -46,14 +41,11 @@ async def main() -> None:
                 }
             )
 
-            print(
-                "\n=== POD EVENTS ==="
-            )
+            print("\n=== POD EVENTS ===")
 
             print(result)
 
         if tool.name == "get_application_metrics":
-
             result = await tool.ainvoke(
                 {
                     "service": "prod-demo-payment",
@@ -61,9 +53,7 @@ async def main() -> None:
                 }
             )
 
-            print(
-                "\n=== APPLICATION METRICS ==="
-            )
+            print("\n=== APPLICATION METRICS ===")
 
             print(result)
 

@@ -1,13 +1,12 @@
 import asyncio
-import math
 from typing import Any
 
+from app.infrastructure.application_metrics import get_http_metrics
 from app.infrastructure.kubernetes_client import (
     get_apps_api,
     get_core_api,
     get_custom_objects_api,
 )
-from app.infrastructure.prometheus_client import query_prometheus
 from app.schemas.service import PodSnapshot, ServiceSnapshot
 
 
@@ -28,19 +27,16 @@ class ServiceInventoryService:
         deployments = apps_api.list_namespaced_deployment(namespace).items
         pods = core_api.list_namespaced_pod(namespace).items
         try:
-            metrics_payload: dict[str, Any] = (
-                metrics_api.list_namespaced_custom_object(
-                    group="metrics.k8s.io",
-                    version="v1beta1",
-                    namespace=namespace,
-                    plural="pods",
-                )
+            metrics_payload: dict[str, Any] = metrics_api.list_namespaced_custom_object(
+                group="metrics.k8s.io",
+                version="v1beta1",
+                namespace=namespace,
+                plural="pods",
             )
         except Exception:
             metrics_payload = {"items": []}
         metrics_by_pod = {
-            item["metadata"]["name"]: item
-            for item in metrics_payload.get("items", [])
+            item["metadata"]["name"]: item for item in metrics_payload.get("items", [])
         }
         try:
             warning_events = core_api.list_namespaced_event(
@@ -55,7 +51,8 @@ class ServiceInventoryService:
             name = deployment.metadata.name
             selector = deployment.spec.selector.match_labels or {}
             selected_pods = [
-                pod for pod in pods
+                pod
+                for pod in pods
                 if all(
                     (pod.metadata.labels or {}).get(key) == value
                     for key, value in selector.items()
@@ -75,9 +72,7 @@ class ServiceInventoryService:
                         phase=pod.status.phase or "Unknown",
                         ready=bool(statuses) and all(item.ready for item in statuses),
                         restarts=sum(item.restart_count for item in statuses),
-                        cpu=", ".join(
-                            filter(None, (item.get("cpu") for item in usage))
-                        )
+                        cpu=", ".join(filter(None, (item.get("cpu") for item in usage)))
                         or None,
                         memory=", ".join(
                             filter(None, (item.get("memory") for item in usage))
@@ -104,9 +99,7 @@ class ServiceInventoryService:
                     ready_replicas=ready,
                     available_replicas=available,
                     restarts=sum(pod.restarts for pod in pod_snapshots),
-                    cpu=" · ".join(
-                        filter(None, (pod.cpu for pod in pod_snapshots))
-                    )
+                    cpu=" · ".join(filter(None, (pod.cpu for pod in pod_snapshots)))
                     or None,
                     memory=" · ".join(
                         filter(None, (pod.memory for pod in pod_snapshots))
@@ -125,45 +118,13 @@ class ServiceInventoryService:
     ) -> list[ServiceSnapshot]:
         if not services:
             return services
-        error_query = (
-            "100 * sum(rate(payment_http_requests_total{"
-            'job="prod-demo-payment",status=~"5.."}[5m])) '
-            "/ sum(rate(payment_http_requests_total{"
-            'job="prod-demo-payment"}[5m]))'
+        metrics = await asyncio.gather(
+            *(get_http_metrics(service.service) for service in services),
+            return_exceptions=True,
         )
-        latency_query = (
-            "1000 * histogram_quantile(0.95, sum by (le) "
-            "(rate(payment_http_request_duration_seconds_bucket{"
-            'job="prod-demo-payment"}[5m])))'
-        )
-        try:
-            error_rate, latency = await asyncio.gather(
-                query_prometheus(error_query),
-                query_prometheus(latency_query),
-            )
-        except Exception:
-            error_rate, latency = None, None
-        if error_rate is None or not math.isfinite(error_rate):
-            try:
-                error_rate = await query_prometheus(
-                    "100 * sum(payment_http_requests_total{"
-                    'job="prod-demo-payment",status=~"5.."}) '
-                    "/ sum(payment_http_requests_total{"
-                    'job="prod-demo-payment"})'
-                )
-            except Exception:
-                error_rate = None
-        if latency is None or not math.isfinite(latency):
-            try:
-                latency = await query_prometheus(
-                    "1000 * histogram_quantile(0.95, sum by (le) "
-                    "(payment_http_request_duration_seconds_bucket{"
-                    'job="prod-demo-payment"}))'
-                )
-            except Exception:
-                latency = None
-        for service in services:
-            if service.service == "prod-demo-payment":
-                service.http_5xx_rate_percent = error_rate
-                service.p95_latency_ms = latency
+        for service, service_metrics in zip(services, metrics, strict=True):
+            if isinstance(service_metrics, BaseException):
+                continue
+            service.http_5xx_rate_percent = service_metrics["http_5xx_rate_percent"]
+            service.p95_latency_ms = service_metrics["p95_latency_ms"]
         return services

@@ -12,7 +12,7 @@ class FakeHistoryService:
 class FakeStructuredModel:
     async def ainvoke(self, prompt):
         return RemediationProposal(
-            action="VERIFY_DATABASE_CONNECTIVITY",
+            action="NO_SAFE_REMEDIATION",
             reason="The root cause is not yet confirmed.",
             target_service="prod-demo-payment",
             risk="LOW",
@@ -28,15 +28,11 @@ async def test_retrieve_historical_incidents() -> None:
         {"incident_id": incident_id},
         FakeHistoryService(),
     )
-    assert result == {
-        "historical_incidents": [
-            {"run_id": incident_id}
-        ]
-    }
+    assert result == {"historical_incidents": [{"run_id": incident_id}]}
 
 
 @pytest.mark.asyncio
-async def test_remediation_always_requires_approval(
+async def test_non_executable_remediation_does_not_require_approval(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(
@@ -54,4 +50,11 @@ async def test_remediation_always_requires_approval(
             "runbooks": [],
         }
     )
-    assert result["remediation_proposal"]["requires_approval"] is True
+    assert result["remediation_proposal"] == {
+        "action": "NO_SAFE_REMEDIATION",
+        "reason": "The root cause is not yet confirmed.",
+        "target_service": "prod-demo-payment",
+        "risk": "LOW",
+        "commands": [],
+        "requires_approval": False,
+    }

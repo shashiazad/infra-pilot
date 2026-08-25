@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 
@@ -7,14 +8,9 @@ from prometheus_client import Counter, Histogram, make_asgi_app
 app = FastAPI(title="Inventory Service")
 
 
-DELAY_SECONDS = float(
-    os.getenv("DELAY_SECONDS", "0")
-)
+DELAY_SECONDS = float(os.getenv("DELAY_SECONDS", "0"))
 
-FAIL_READINESS = (
-    os.getenv("FAIL_READINESS", "false").lower()
-    == "true"
-)
+FAIL_READINESS = os.getenv("FAIL_READINESS", "false").lower() == "true"
 
 
 REQUESTS = Counter(
@@ -51,20 +47,14 @@ async def reserve():
 
     try:
         if DELAY_SECONDS > 0:
-            time.sleep(DELAY_SECONDS)
+            await asyncio.sleep(DELAY_SECONDS)
 
-        REQUESTS.labels(
-            status="200"
-        ).inc()
+        REQUESTS.labels(status="200").inc()
 
-        return {
-            "status": "reserved"
-        }
+        return {"status": "reserved"}
 
     finally:
-        LATENCY.observe(
-            time.perf_counter() - start
-        )
+        LATENCY.observe(time.perf_counter() - start)
 
 
 app.mount(

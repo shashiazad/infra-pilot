@@ -45,9 +45,7 @@ async def restart_deployment(
             "template": {
                 "metadata": {
                     "annotations": {
-                        "infrapilot/restarted-at": (
-                            datetime.now(UTC).isoformat()
-                        )
+                        "infrapilot/restarted-at": (datetime.now(UTC).isoformat())
                     }
                 }
             }

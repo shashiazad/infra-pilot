@@ -6,9 +6,7 @@ from app.core.config import settings
 
 
 def load_kubernetes_config() -> None:
-    config.load_kube_config(
-        context=settings.kubernetes_context
-    )
+    config.load_kube_config(context=settings.kubernetes_context)
     if settings.kubernetes_host_alias:
         configuration = client.Configuration.get_default_copy()
         parsed = urlsplit(configuration.host)
@@ -24,9 +22,7 @@ def load_kubernetes_config() -> None:
             )
         )
         if settings.kubernetes_tls_server_name:
-            configuration.tls_server_name = (
-                settings.kubernetes_tls_server_name
-            )
+            configuration.tls_server_name = settings.kubernetes_tls_server_name
         client.Configuration.set_default(configuration)
 
 
@@ -40,6 +36,7 @@ def get_apps_api() -> client.AppsV1Api:
     load_kubernetes_config()
 
     return client.AppsV1Api()
+
 
 def get_custom_objects_api() -> client.CustomObjectsApi:
     load_kubernetes_config()

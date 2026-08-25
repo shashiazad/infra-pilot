@@ -19,5 +19,5 @@ spec:
 
   endpoints:
     - port: http
-      path: /metrics
+      path: /metrics/
       interval: 15s

@@ -7,9 +7,7 @@ def main() -> None:
 
     api = get_core_api()
 
-    pods = api.list_namespaced_pod(
-        namespace="prod-demo"
-    )
+    pods = api.list_namespaced_pod(namespace="prod-demo")
 
     for pod in pods.items:
         print(

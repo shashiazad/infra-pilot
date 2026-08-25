@@ -4,13 +4,11 @@ from kubernetes.client.exceptions import ApiException
 from mcp.server import MCPServer
 
 from app.core.config import settings
+from app.infrastructure.application_metrics import get_http_metrics
 from app.infrastructure.kubernetes_client import (
     get_apps_api,
     get_core_api,
     get_custom_objects_api,
-)
-from app.infrastructure.prometheus_client import (
-    query_prometheus,
 )
 
 mcp = MCPServer("InfraPilot Infrastructure")
@@ -39,7 +37,6 @@ def get_service_logs(
         results = []
 
         for pod in pods.items:
-
             pod_name = pod.metadata.name
 
             logs = api.read_namespaced_pod_log(
@@ -68,7 +65,6 @@ def get_service_logs(
         }
 
     except ApiException as exc:
-
         return {
             "service": service,
             "namespace": namespace,
@@ -95,18 +91,13 @@ def get_service_metrics(
             label_selector=f"app={service}",
         )
 
-        pod_names = {
-            pod.metadata.name
-            for pod in pods.items
-        }
+        pod_names = {pod.metadata.name for pod in pods.items}
 
-        metrics = (
-            metrics_api.list_namespaced_custom_object(
-                group="metrics.k8s.io",
-                version="v1beta1",
-                namespace=namespace,
-                plural="pods",
-            )
+        metrics = metrics_api.list_namespaced_custom_object(
+            group="metrics.k8s.io",
+            version="v1beta1",
+            namespace=namespace,
+            plural="pods",
         )
 
         results = []
@@ -115,9 +106,7 @@ def get_service_metrics(
             "items",
             [],
         ):
-            pod_name = item[
-                "metadata"
-            ]["name"]
+            pod_name = item["metadata"]["name"]
 
             if pod_name not in pod_names:
                 continue
@@ -128,19 +117,13 @@ def get_service_metrics(
                 "containers",
                 [],
             ):
-                usage = container[
-                    "usage"
-                ]
+                usage = container["usage"]
 
                 containers.append(
                     {
                         "name": container["name"],
-                        "cpu": usage.get(
-                            "cpu"
-                        ),
-                        "memory": usage.get(
-                            "memory"
-                        ),
+                        "cpu": usage.get("cpu"),
+                        "memory": usage.get("memory"),
                     }
                 )
 
@@ -175,51 +158,14 @@ async def get_application_metrics(
     from Prometheus.
     """
 
-    error_rate_query = """
-    100 *
-    (
-        sum(
-            rate(
-                payment_http_requests_total{
-                    status=~"5.."
-                }[5m]
-            )
-        )
-        /
-        sum(
-            rate(
-                payment_http_requests_total[5m]
-            )
-        )
-    )
-    """
-
-    p95_latency_query = """
-    1000 *
-    histogram_quantile(
-        0.95,
-        sum by (le) (
-            rate(
-                payment_http_request_duration_seconds_bucket[5m]
-            )
-        )
-    )
-    """
-
-    error_rate = await query_prometheus(
-        error_rate_query
-    )
-
-    p95_latency = await query_prometheus(
-        p95_latency_query
-    )
+    metrics = await get_http_metrics(service)
 
     return {
         "service": service,
         "namespace": namespace,
-        "http_5xx_rate_percent": error_rate,
-        "p95_latency_ms": p95_latency,
+        **metrics,
     }
+
 
 @mcp.tool()
 def get_deployment_status(
@@ -233,50 +179,28 @@ def get_deployment_status(
     api = get_apps_api()
 
     try:
-
-        deployment = (
-            api.read_namespaced_deployment(
-                name=service,
-                namespace=namespace,
-            )
+        deployment = api.read_namespaced_deployment(
+            name=service,
+            namespace=namespace,
         )
 
         return {
             "service": service,
             "namespace": namespace,
-
-            "replicas": (
-                deployment.status.replicas or 0
-            ),
-
-            "ready_replicas": (
-                deployment.status.ready_replicas
-                or 0
-            ),
-
-            "available_replicas": (
-                deployment.status.available_replicas
-                or 0
-            ),
-
-            "unavailable_replicas": (
-                deployment.status.unavailable_replicas
-                or 0
-            ),
-
-            "updated_replicas": (
-                deployment.status.updated_replicas
-                or 0
-            ),
+            "replicas": (deployment.status.replicas or 0),
+            "ready_replicas": (deployment.status.ready_replicas or 0),
+            "available_replicas": (deployment.status.available_replicas or 0),
+            "unavailable_replicas": (deployment.status.unavailable_replicas or 0),
+            "updated_replicas": (deployment.status.updated_replicas or 0),
         }
 
     except ApiException as exc:
-
         return {
             "service": service,
             "namespace": namespace,
             "error": str(exc),
         }
+
 
 @mcp.tool()
 def get_pod_status(
@@ -297,9 +221,7 @@ def get_pod_status(
         for pod in pods.items:
             containers = []
 
-            for container in (
-                pod.status.container_statuses or []
-            ):
+            for container in pod.status.container_statuses or []:
                 containers.append(
                     {
                         "name": container.name,
@@ -330,6 +252,7 @@ def get_pod_status(
             "error": str(exc),
         }
 
+
 @mcp.tool()
 def get_pod_events(
     service: str,
@@ -344,21 +267,14 @@ def get_pod_events(
             label_selector=f"app={service}",
         )
 
-        pod_names = {
-            pod.metadata.name
-            for pod in pods.items
-        }
+        pod_names = {pod.metadata.name for pod in pods.items}
 
-        events = api.list_namespaced_event(
-            namespace=namespace
-        )
+        events = api.list_namespaced_event(namespace=namespace)
 
         results = []
 
         for event in events.items:
-            involved_name = (
-                event.involved_object.name
-            )
+            involved_name = event.involved_object.name
 
             if involved_name not in pod_names:
                 continue

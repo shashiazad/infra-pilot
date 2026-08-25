@@ -1,3 +1,4 @@
+import asyncio
 from typing import TypedDict
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +18,7 @@ async def retrieve_runbooks(
     query: str,
     limit: int = 3,
 ) -> list[RetrievedRunbook]:
-    embedding = embed_text(query)
+    embedding = await asyncio.to_thread(embed_text, query)
     repository = RunbookRepository(session)
     results = await repository.search(
         embedding,

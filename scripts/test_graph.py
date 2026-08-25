@@ -15,9 +15,7 @@ async def main() -> None:
 
 
 async def run_graph(session: AsyncSession) -> None:
-    investigation_service = InvestigationService(
-        session
-    )
+    investigation_service = InvestigationService(session)
     graph = await build_investigation_graph(
         session,
         investigation_service,
@@ -27,10 +25,7 @@ async def run_graph(session: AsyncSession) -> None:
         "incident_id": "00000000-0000-0000-0000-000000000001",
         "incident": {
             "title": "Payment service degradation",
-            "description": (
-                "Payment service is returning "
-                "HTTP 5xx responses."
-            ),
+            "description": ("Payment service is returning HTTP 5xx responses."),
             "service": "prod-demo-payment",
             "severity": "SEV-2",
             "status": "OPEN",

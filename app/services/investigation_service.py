@@ -17,7 +17,6 @@ from app.repositories.investigation_repository import (
 
 
 class InvestigationService:
-
     def __init__(
         self,
         session: AsyncSession,
@@ -25,82 +24,70 @@ class InvestigationService:
 
         self.session = session
 
-        self.incident_repository = (
-            IncidentRepository(session)
-        )
+        self.incident_repository = IncidentRepository(session)
 
-        self.investigation_repository = (
-            InvestigationRepository(session)
-        )
+        self.investigation_repository = InvestigationRepository(session)
+
+    @staticmethod
+    def _initial_state(incident: Any) -> dict[str, Any]:
+        return {
+            "incident_id": str(incident.id),
+            "incident": {
+                "title": incident.title,
+                "description": incident.description,
+                "service": incident.service,
+                "severity": incident.severity,
+                "status": incident.status,
+            },
+            "classification": {},
+            "investigation_plan": [],
+            "messages": [],
+            "evidence": [],
+            "runbooks": [],
+            "historical_incidents": [],
+            "tool_iterations": 0,
+            "max_tool_iterations": 5,
+            "analysis": {},
+            "remediation_proposal": {},
+            "final_result": {},
+        }
+
+    async def _persist_new_evidence(
+        self,
+        run_id: uuid.UUID,
+        state: dict[str, Any],
+        persisted_count: int,
+    ) -> int:
+        evidence = state.get("evidence", [])
+        new_evidence = evidence[persisted_count:]
+        if new_evidence:
+            await self.investigation_repository.save_evidence(
+                run_id,
+                new_evidence,
+            )
+        return len(evidence)
 
     async def investigate(
         self,
         incident_id: uuid.UUID,
     ) -> dict[str, Any] | None:
 
-        incident = (
-            await self.incident_repository.get_by_id(
-                incident_id
-            )
-        )
+        incident = await self.incident_repository.get_by_id(incident_id)
 
         if incident is None:
             return None
 
-        run = (
-            await self.investigation_repository.create_run(
-                incident_id
-            )
-        )
+        run = await self.investigation_repository.create_run(incident_id)
 
         result: dict[str, Any] | None = None
 
         try:
-
-            graph = (
-                await build_investigation_graph(
-                    self.session,
-                    self,
-                )
+            graph = await build_investigation_graph(
+                self.session,
+                self,
             )
 
-            initial_state = {
-                "incident_id": str(
-                    incident.id
-                ),
-
-                "incident": {
-                    "title": incident.title,
-                    "description": (
-                        incident.description
-                    ),
-                    "service": incident.service,
-                    "severity": incident.severity,
-                    "status": incident.status,
-                },
-
-                "classification": {},
-
-                "investigation_plan": [],
-
-                "messages": [],
-
-                "evidence": [],
-
-                "runbooks": [],
-
-                "historical_incidents": [],
-
-                "tool_iterations": 0,
-
-                "max_tool_iterations": 5,
-
-                "analysis": {},
-
-                "remediation_proposal": {},
-
-                "final_result": {},
-            }
+            initial_state = self._initial_state(incident)
 
             result = initial_state
             persisted_evidence_count = 0
@@ -110,68 +97,32 @@ class InvestigationService:
                 stream_mode="values",
             ):
                 result = state
-                evidence = state.get("evidence", [])
-                new_evidence = evidence[
-                    persisted_evidence_count:
-                ]
-
-                if new_evidence:
-                    await (
-                        self.investigation_repository
-                        .save_evidence(
-                            run.id,
-                            new_evidence,
-                        )
-                    )
-                    persisted_evidence_count = len(
-                        evidence
-                    )
-
-            completed_run = await (
-                self.investigation_repository
-                .complete_run(
-                    run,
-                    result,
+                persisted_evidence_count = await self._persist_new_evidence(
+                    run.id,
+                    state,
+                    persisted_evidence_count,
                 )
+
+            completed_run = await self.investigation_repository.complete_run(
+                run,
+                result,
             )
 
             return {
                 "run_id": completed_run.id,
-                "status": (
-                    completed_run.status
-                ),
-                "classification": result[
-                    "classification"
-                ],
-                "investigation_plan": result[
-                    "investigation_plan"
-                ],
-                "evidence": result[
-                    "evidence"
-                ],
-                "analysis": result[
-                    "analysis"
-                ],
-                "remediation_proposal": result[
-                    "remediation_proposal"
-                ],
-                "approval_status": (
-                    completed_run.approval_status
-                ),
-                "remediation_status": (
-                    completed_run.remediation_status
-                ),
-                "tool_iterations": result[
-                    "tool_iterations"
-                ],
+                "status": (completed_run.status),
+                "classification": result["classification"],
+                "investigation_plan": result["investigation_plan"],
+                "evidence": result["evidence"],
+                "analysis": result["analysis"],
+                "remediation_proposal": result["remediation_proposal"],
+                "approval_status": (completed_run.approval_status),
+                "remediation_status": (completed_run.remediation_status),
+                "tool_iterations": result["tool_iterations"],
             }
 
         except Exception:
-
-            await (
-                self.investigation_repository
-                .fail_run(run, result)
-            )
+            await self.investigation_repository.fail_run(run, result)
 
             raise
 
@@ -180,18 +131,12 @@ class InvestigationService:
         run_id: uuid.UUID,
     ) -> dict[str, Any] | None:
 
-        run = await (
-            self.investigation_repository
-            .get_run(run_id)
-        )
+        run = await self.investigation_repository.get_run(run_id)
 
         if run is None:
             return None
 
-        evidence = await (
-            self.investigation_repository
-            .get_evidence(run_id)
-        )
+        evidence = await self.investigation_repository.get_evidence(run_id)
 
         return {
             "run_id": run.id,
@@ -200,9 +145,7 @@ class InvestigationService:
             "classification": run.classification,
             "investigation_plan": run.investigation_plan,
             "analysis": run.analysis,
-            "remediation_proposal": (
-                run.remediation_proposal
-            ),
+            "remediation_proposal": (run.remediation_proposal),
             "approval_status": run.approval_status,
             "remediation_status": run.remediation_status,
             "remediation_result": run.remediation_result,
@@ -227,12 +170,7 @@ class InvestigationService:
         incident_id: uuid.UUID,
     ) -> list[dict[str, Any]]:
 
-        runs = await (
-            self.investigation_repository
-            .get_runs_by_incident(
-                incident_id
-            )
-        )
+        runs = await self.investigation_repository.get_runs_by_incident(incident_id)
 
         return [
             {
@@ -257,9 +195,7 @@ class InvestigationService:
                 "severity": incident.severity,
                 "status": run.status,
                 "tool_iterations": run.tool_iterations,
-                "confidence": (
-                    run.analysis or {}
-                ).get("confidence"),
+                "confidence": (run.analysis or {}).get("confidence"),
                 "started_at": run.started_at,
                 "completed_at": run.completed_at,
             }
@@ -292,12 +228,13 @@ class InvestigationService:
         self,
         incident_id: uuid.UUID,
     ) -> list[dict[str, Any]]:
-        runs = await (
-            self.investigation_repository
-            .get_recent_completed_runs(
-                incident_id,
-                limit=5,
-            )
+        incident = await self.incident_repository.get_by_id(incident_id)
+        if incident is None:
+            return []
+        runs = await self.investigation_repository.get_recent_completed_runs(
+            incident_id,
+            service=incident.service,
+            limit=5,
         )
         return [
             {
@@ -313,110 +250,66 @@ class InvestigationService:
         self,
         run_id: uuid.UUID,
     ) -> dict[str, Any] | None:
-        run = await (
-            self.investigation_repository
-            .get_run_for_update(run_id)
-        )
+        run = await self.investigation_repository.get_run_for_update(run_id)
         if run is None:
             return None
         if not run.remediation_proposal:
-            raise ValueError(
-                "No remediation proposal exists."
-            )
+            raise ValueError("No remediation proposal exists.")
         if run.approval_status == "REJECTED":
-            raise ValueError(
-                "Remediation has already been rejected."
-            )
+            raise ValueError("Remediation has already been rejected.")
         if run.approval_status == "APPROVED":
             return self._approval_response(run)
         if run.approval_status != "PENDING":
-            raise ValueError(
-                "Remediation is not pending approval."
-            )
+            raise ValueError("Remediation is not pending approval.")
 
-        run = await (
-            self.investigation_repository
-            .approve_run(run)
-        )
+        run = await self.investigation_repository.approve_run(run)
         return self._approval_response(run)
 
     async def reject_investigation(
         self,
         run_id: uuid.UUID,
     ) -> dict[str, Any] | None:
-        run = await (
-            self.investigation_repository
-            .get_run_for_update(run_id)
-        )
+        run = await self.investigation_repository.get_run_for_update(run_id)
         if run is None:
             return None
         if not run.remediation_proposal:
-            raise ValueError(
-                "No remediation proposal exists."
-            )
+            raise ValueError("No remediation proposal exists.")
         if run.approval_status == "APPROVED":
-            raise ValueError(
-                "Remediation has already been approved."
-            )
+            raise ValueError("Remediation has already been approved.")
         if run.approval_status == "REJECTED":
             return self._approval_response(run)
         if run.approval_status != "PENDING":
-            raise ValueError(
-                "Remediation is not pending approval."
-            )
+            raise ValueError("Remediation is not pending approval.")
 
-        run = await (
-            self.investigation_repository
-            .reject_run(run)
-        )
+        run = await self.investigation_repository.reject_run(run)
         return self._approval_response(run)
 
     async def execute_approved_remediation(
         self,
         run_id: uuid.UUID,
     ) -> dict[str, Any] | None:
-        run = await (
-            self.investigation_repository
-            .get_run_for_update(run_id)
-        )
+        run = await self.investigation_repository.get_run_for_update(run_id)
         if run is None:
             return None
         if not run.remediation_proposal:
-            raise ValueError(
-                "No remediation proposal exists."
-            )
+            raise ValueError("No remediation proposal exists.")
         if run.approval_status != "APPROVED":
-            raise ValueError(
-                "Remediation is not approved."
-            )
+            raise ValueError("Remediation is not approved.")
         if run.remediation_status == "COMPLETED":
             return self._execution_response(run)
         if run.remediation_status in {"RUNNING", "FAILED"}:
-            raise ValueError(
-                "Remediation has already been attempted."
-            )
+            raise ValueError("Remediation has already been attempted.")
         if run.remediation_status != "NOT_STARTED":
-            raise ValueError(
-                "Remediation is not ready to execute."
-            )
+            raise ValueError("Remediation is not ready to execute.")
 
-        await (
-            self.investigation_repository
-            .update_remediation_status(
-                run,
-                "RUNNING",
-            )
+        await self.investigation_repository.update_remediation_status(
+            run,
+            "RUNNING",
         )
 
         try:
-            result = await execute_remediation(
-                run.remediation_proposal
-            )
-            status_value = (
-                "COMPLETED"
-                if result.get("success")
-                else "FAILED"
-            )
+            result = await execute_remediation(run.remediation_proposal)
+            status_value = "COMPLETED" if result.get("success") else "FAILED"
         except Exception as exc:
             result = {
                 "success": False,
@@ -424,13 +317,10 @@ class InvestigationService:
             }
             status_value = "FAILED"
 
-        run = await (
-            self.investigation_repository
-            .update_remediation_status(
-                run,
-                status_value,
-                result,
-            )
+        run = await self.investigation_repository.update_remediation_status(
+            run,
+            status_value,
+            result,
         )
         return self._execution_response(run)
 
@@ -456,10 +346,7 @@ class InvestigationService:
         incident_id: uuid.UUID,
     ) -> AsyncGenerator[dict[str, Any], None]:
 
-        incident = await (
-            self.incident_repository
-            .get_by_id(incident_id)
-        )
+        incident = await self.incident_repository.get_by_id(incident_id)
 
         if incident is None:
             yield {
@@ -470,72 +357,66 @@ class InvestigationService:
             }
             return
 
-        graph = await build_investigation_graph(
-            self.session,
-            self,
-        )
-
-        initial_state = {
-            "incident_id": str(incident.id),
-
-            "incident": {
-                "title": incident.title,
-                "description": incident.description,
-                "service": incident.service,
-                "severity": incident.severity,
-                "status": incident.status,
-            },
-
-            "classification": {},
-            "investigation_plan": [],
-            "messages": [],
-            "evidence": [],
-            "runbooks": [],
-            "historical_incidents": [],
-            "tool_iterations": 0,
-            "max_tool_iterations": 5,
-            "analysis": {},
-            "remediation_proposal": {},
-            "final_result": {},
-        }
+        run = await self.investigation_repository.create_run(incident_id)
+        initial_state = self._initial_state(incident)
+        result = initial_state
+        persisted_evidence_count = 0
 
         yield {
             "event": "investigation_started",
             "data": {
-                "incident_id": str(
-                    incident.id
-                ),
+                "incident_id": str(incident.id),
+                "run_id": str(run.id),
             },
         }
 
-        async for update in graph.astream(
-            initial_state,
-            stream_mode="updates",
-        ):
-
-            for node_name, _node_data in (
-                update.items()
+        try:
+            graph = await build_investigation_graph(
+                self.session,
+                self,
+            )
+            async for mode, payload in graph.astream(
+                initial_state,
+                stream_mode=["updates", "values"],
             ):
+                if mode == "values":
+                    result = payload
+                    persisted_evidence_count = await self._persist_new_evidence(
+                        run.id,
+                        result,
+                        persisted_evidence_count,
+                    )
+                    continue
 
-                yield {
-                    "event": (
-                        self._get_event_name(
-                            node_name
-                        )
-                    ),
-                    "data": {
-                        "node": node_name,
-                    },
-                }
+                for node_name in payload:
+                    yield {
+                        "event": self._get_event_name(node_name),
+                        "data": {
+                            "node": node_name,
+                            "run_id": str(run.id),
+                        },
+                    }
 
-        yield {
-            "event": "investigation_completed",
-            "data": {
-                "incident_id": str(
-                    incident.id
-                ),
-            },
-        }
+            completed_run = await self.investigation_repository.complete_run(
+                run,
+                result,
+            )
+            yield {
+                "event": "investigation_completed",
+                "data": {
+                    "incident_id": str(incident.id),
+                    "run_id": str(completed_run.id),
+                },
+            }
+        except Exception as exc:
+            await self.investigation_repository.fail_run(run, result)
+            yield {
+                "event": "error",
+                "data": {
+                    "message": str(exc),
+                    "run_id": str(run.id),
+                },
+            }
 
     def _get_event_name(
         self,
@@ -543,33 +424,17 @@ class InvestigationService:
     ) -> str:
 
         events = {
-            "classify": (
-                "classification_completed"
-            ),
+            "classify": ("classification_completed"),
             "plan": "plan_created",
-            "retrieve_runbooks": (
-                "runbooks_retrieved"
-            ),
-            "retrieve_history": (
-                "history_retrieved"
-            ),
+            "retrieve_runbooks": ("runbooks_retrieved"),
+            "retrieve_history": ("history_retrieved"),
             "agent": "agent_updated",
             "tools": "tools_executed",
-            "collect_evidence": (
-                "evidence_collected"
-            ),
-            "increment_iteration": (
-                "iteration_completed"
-            ),
-            "analyze": (
-                "analysis_completed"
-            ),
-            "propose_remediation": (
-                "remediation_proposed"
-            ),
-            "finalize": (
-                "investigation_finalized"
-            ),
+            "collect_evidence": ("evidence_collected"),
+            "increment_iteration": ("iteration_completed"),
+            "analyze": ("analysis_completed"),
+            "propose_remediation": ("remediation_proposed"),
+            "finalize": ("investigation_finalized"),
         }
 
         return events.get(

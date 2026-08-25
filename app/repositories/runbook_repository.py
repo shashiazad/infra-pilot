@@ -15,11 +15,7 @@ class RunbookRepository:
     ) -> list[RunbookChunk]:
         result = await self.session.execute(
             select(RunbookChunk)
-            .order_by(
-                RunbookChunk.embedding.cosine_distance(
-                    embedding
-                )
-            )
+            .order_by(RunbookChunk.embedding.cosine_distance(embedding))
             .limit(limit)
         )
         return list(result.scalars().all())

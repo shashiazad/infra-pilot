@@ -20,15 +20,9 @@ async def query_prometheus(
 
         response.raise_for_status()
 
-        payload: dict[str, Any] = (
-            response.json()
-        )
+        payload: dict[str, Any] = response.json()
 
-    results = (
-        payload
-        .get("data", {})
-        .get("result", [])
-    )
+    results = payload.get("data", {}).get("result", [])
 
     if not results:
         return None

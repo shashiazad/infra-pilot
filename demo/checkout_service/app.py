@@ -46,35 +46,20 @@ async def checkout():
     start = time.perf_counter()
 
     try:
-        async with httpx.AsyncClient(
-            timeout=5
-        ) as client:
-
-            inventory_response = await client.post(
-                f"{INVENTORY_URL}/reserve"
-            )
+        async with httpx.AsyncClient(timeout=5) as client:
+            inventory_response = await client.post(f"{INVENTORY_URL}/reserve")
 
             if inventory_response.status_code >= 400:
-                raise RuntimeError(
-                    "inventory reservation failed"
-                )
+                raise RuntimeError("inventory reservation failed")
 
-            payment_response = await client.post(
-                f"{PAYMENT_URL}/payments"
-            )
+            payment_response = await client.post(f"{PAYMENT_URL}/payments")
 
             if payment_response.status_code >= 400:
-                raise RuntimeError(
-                    "payment processing failed"
-                )
+                raise RuntimeError("payment processing failed")
 
-        REQUESTS.labels(
-            status="200"
-        ).inc()
+        REQUESTS.labels(status="200").inc()
 
-        return {
-            "status": "completed"
-        }
+        return {"status": "completed"}
 
     except Exception as exc:
         print(
@@ -82,9 +67,7 @@ async def checkout():
             flush=True,
         )
 
-        REQUESTS.labels(
-            status="500"
-        ).inc()
+        REQUESTS.labels(status="500").inc()
 
         raise HTTPException(
             status_code=500,
@@ -92,9 +75,7 @@ async def checkout():
         ) from exc
 
     finally:
-        LATENCY.observe(
-            time.perf_counter() - start
-        )
+        LATENCY.observe(time.perf_counter() - start)
 
 
 app.mount(
